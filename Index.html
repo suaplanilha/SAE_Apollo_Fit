@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Apollo Trainer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      body {
+        background: radial-gradient(circle at 10% 20%, #1f2937 0%, #030712 55%, #000 100%);
+      }
+      .glass {
+        background: rgba(17, 24, 39, 0.5);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .skeleton {
+        animation: pulse 1.5s ease-in-out infinite;
+        background: linear-gradient(90deg, #1f2937 25%, #374151 50%, #1f2937 75%);
+        background-size: 200% 100%;
+      }
+      @keyframes pulse {
+        0% { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+      }
+    </style>
+  </head>
+  <body class="text-gray-100 min-h-screen">
+    <div id="app" class="md:flex">
+      <aside class="glass md:w-64 w-full p-4 md:min-h-screen sticky top-0 z-20">
+        <h1 class="text-xl font-bold mb-4">Apollo Trainer</h1>
+        <p class="text-sm text-gray-300 mb-6">{{ state.user.nome || 'Personal Trainer' }}</p>
+        <nav class="space-y-2">
+          <button v-for="r in routes" :key="r" @click="state.route = r"
+            class="w-full text-left px-3 py-2 rounded-lg transition"
+            :class="state.route===r ? 'bg-indigo-500/40' : 'hover:bg-white/10'">
+            {{ r }}
+          </button>
+        </nav>
+      </aside>
+
+      <main class="flex-1 p-4 md:p-6 pb-24">
+        <section v-if="state.loading" class="space-y-4">
+          <div class="h-24 rounded-xl skeleton"></div>
+          <div class="h-32 rounded-xl skeleton"></div>
+          <div class="h-48 rounded-xl skeleton"></div>
+        </section>
+
+        <section v-else-if="state.route==='Dashboard'" class="space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="glass rounded-xl p-4">
+              <p class="text-sm text-gray-400">Total de Alunos</p>
+              <p class="text-3xl font-semibold">{{ state.dashboard.totalAlunos || 0 }}</p>
+            </div>
+            <div class="glass rounded-xl p-4">
+              <p class="text-sm text-gray-400">Treinos Hoje</p>
+              <p class="text-3xl font-semibold">{{ state.dashboard.treinosHoje || 0 }}</p>
+            </div>
+            <div class="glass rounded-xl p-4">
+              <p class="text-sm text-gray-400">Pendências</p>
+              <p class="text-3xl font-semibold">{{ state.dashboard.pendentesFinanceiro || 0 }}</p>
+            </div>
+          </div>
+          <div class="glass rounded-xl p-4 space-y-4">
+            <h2 class="font-semibold">Evolução de carga e perimetria</h2>
+            <canvas id="dashboardChart" height="120"></canvas>
+          </div>
+        </section>
+
+        <section v-else-if="state.route==='Alunos'" class="space-y-4">
+          <div class="glass rounded-xl p-4">
+            <input v-model="state.search" placeholder="Buscar aluno..."
+              class="w-full bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+          </div>
+          <div class="glass rounded-xl overflow-hidden">
+            <table class="w-full text-sm">
+              <thead class="bg-white/5">
+                <tr>
+                  <th class="p-3 text-left">Nome</th>
+                  <th class="p-3 text-left">Objetivo</th>
+                  <th class="p-3 text-left">Status</th>
+                  <th class="p-3 text-left">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="a in filteredAlunos" :key="a.uuid" class="border-t border-white/10">
+                  <td class="p-3">{{ a.nome_completo }}</td>
+                  <td class="p-3">{{ a.objetivo_principal || '-' }}</td>
+                  <td class="p-3">{{ a.status_matricula || '-' }}</td>
+                  <td class="p-3">
+                    <button class="bg-indigo-500/70 px-3 py-1 rounded text-xs" @click="selecionarAlunoEvolucao(a)">Evolução</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="glass rounded-xl p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h3 class="font-semibold">Evolução Física</h3>
+              <div class="flex items-center gap-2">
+                <button class="bg-emerald-500 px-3 py-2 rounded text-sm" :disabled="!state.selectedAlunoUuid" @click="abrirModalAvaliacao">Nova avaliação</button>
+              </div>
+            </div>
+            <p class="text-sm text-gray-300">Aluno selecionado: {{ state.selectedAlunoNome || 'nenhum' }}</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="glass rounded-xl p-4">
+                <p class="text-sm text-gray-300 mb-2">Peso e Cintura</p>
+                <canvas id="evolucaoChart" height="140"></canvas>
+              </div>
+              <div class="glass rounded-xl p-4 space-y-2">
+                <p class="text-sm text-gray-300">Taxa de evolução (mês)</p>
+                <p class="text-lg">Peso: <span class="font-semibold">{{ Number(state.evolucaoIndicadores.taxaEvolucaoPesoPct || 0).toFixed(2) }}%</span></p>
+                <p class="text-lg">Cintura: <span class="font-semibold">{{ Number(state.evolucaoIndicadores.taxaEvolucaoCinturaPct || 0).toFixed(2) }}%</span></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section v-else-if="state.route==='Treinos'" class="space-y-4">
+          <div class="glass rounded-xl p-4 space-y-3">
+            <h2 class="font-semibold">Workout Builder</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input v-model="state.currentWorkout.aluno_uuid" placeholder="UUID do aluno" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+              <input v-model="state.currentWorkout.nome_treino" placeholder="Nome do treino" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+              <input v-model="state.currentWorkout.objetivo" placeholder="Objetivo" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+              <input v-model="state.currentWorkout.data_inicio" type="date" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+            </div>
+            <button @click="addExercise" class="bg-indigo-500 px-4 py-2 rounded-lg">Adicionar exercício</button>
+          </div>
+
+          <div class="space-y-3">
+            <article v-for="(exercise, index) in state.currentWorkout.exercises" :key="exercise.localId"
+              class="glass rounded-xl p-4 w-full">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="font-medium">Exercício #{{ index + 1 }}</h3>
+                <div class="flex items-center gap-2">
+                  <button v-if="exercise.video_url" @click="openVideoModal(exercise.video_url)" class="bg-emerald-500/80 px-3 py-1 rounded text-xs">▶ Play</button>
+                  <button @click="removeExercise(exercise.localId)" class="bg-red-500/70 px-3 py-1 rounded text-xs">Remover</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <input v-model="exercise.nome_exercicio" placeholder="Nome do exercício" class="bg-transparent border border-white/20 rounded-lg px-3 py-2 w-full" />
+                <input v-model="exercise.series" placeholder="Séries" class="bg-transparent border border-white/20 rounded-lg px-3 py-2 w-full" />
+                <input v-model="exercise.repeticoes" placeholder="Repetições" class="bg-transparent border border-white/20 rounded-lg px-3 py-2 w-full" />
+                <input v-model="exercise.descanso" placeholder="Descanso" class="bg-transparent border border-white/20 rounded-lg px-3 py-2 w-full" />
+                <input v-model="exercise.carga_inicial" placeholder="Carga inicial" class="bg-transparent border border-white/20 rounded-lg px-3 py-2 w-full" />
+                <input v-model="exercise.video_url" placeholder="video_url (YouTube/Drive)" class="bg-transparent border border-white/20 rounded-lg px-3 py-2 w-full" />
+                <textarea v-model="exercise.obs_tecnica" placeholder="Observações técnicas" class="md:col-span-2 bg-transparent border border-white/20 rounded-lg px-3 py-2 w-full"></textarea>
+              </div>
+            </article>
+          </div>
+
+          <div class="glass rounded-xl p-4 flex justify-end">
+            <button @click="saveWorkout" :disabled="state.savingWorkout" class="bg-indigo-500 px-4 py-2 rounded-lg disabled:opacity-50">
+              {{ state.savingWorkout ? 'Salvando...' : 'Salvar treino completo' }}
+            </button>
+          </div>
+        </section>
+
+        <section v-else-if="state.route==='Financeiro'" class="space-y-4">
+          <div class="glass rounded-xl p-4 flex items-center justify-between">
+            <h2 class="font-semibold">Mensalidades</h2>
+            <button class="bg-emerald-500 px-4 py-2 rounded-lg" @click="loadFinanceiro">Atualizar</button>
+          </div>
+          <div class="glass rounded-xl overflow-hidden">
+            <table class="w-full text-sm">
+              <thead class="bg-white/5"><tr><th class="p-3">Valor</th><th class="p-3">Vencimento</th><th class="p-3">Status</th></tr></thead>
+              <tbody>
+                <tr v-for="f in state.financeiro" :key="f.uuid" class="border-t border-white/10">
+                  <td class="p-3">R$ {{ Number(f.valor || 0).toFixed(2) }}</td>
+                  <td class="p-3">{{ formatarData(f.data_vencimento) }}</td>
+                  <td class="p-3">{{ f.status_pagamento }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+
+      <div v-if="state.showAvaliacaoModal" class="fixed inset-0 bg-black/70 z-40 p-4 flex items-center justify-center">
+        <div class="glass rounded-xl w-full max-w-2xl p-4 space-y-3 max-h-[85vh] overflow-y-auto">
+          <div class="flex justify-between items-center">
+            <h3 class="font-semibold">Nova Avaliação Física</h3>
+            <button @click="state.showAvaliacaoModal=false">✕</button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <input type="date" v-model="state.novaAvaliacao.data_referencia" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+            <input placeholder="Peso (kg)" v-model="state.novaAvaliacao.composicao.peso" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+            <input placeholder="% Gordura" v-model="state.novaAvaliacao.composicao.percentual_gordura" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+            <input placeholder="Massa magra" v-model="state.novaAvaliacao.composicao.massa_magra" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+            <input placeholder="IMC" v-model="state.novaAvaliacao.composicao.imc" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+            <input placeholder="Cintura (cm)" v-model="state.novaAvaliacao.perimetria.cintura" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+            <input placeholder="Abdômen (cm)" v-model="state.novaAvaliacao.perimetria.abdomen" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+            <input placeholder="Quadril (cm)" v-model="state.novaAvaliacao.perimetria.quadril" class="bg-transparent border border-white/20 rounded-lg px-3 py-2" />
+          </div>
+          <textarea placeholder="Observações" v-model="state.novaAvaliacao.composicao.observacoes" class="w-full bg-transparent border border-white/20 rounded-lg px-3 py-2"></textarea>
+          <div class="flex justify-end">
+            <button class="bg-indigo-500 px-4 py-2 rounded" @click="salvarNovaAvaliacao" :disabled="state.savingAvaliacao">
+              {{ state.savingAvaliacao ? 'Salvando...' : 'Salvar avaliação' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="state.showVideoModal === true" class="fixed inset-0 bg-black/70 z-40 p-4 flex items-center justify-center">
+        <div class="glass rounded-xl w-full max-w-3xl p-4 space-y-3">
+          <div class="flex justify-between items-center">
+            <h3 class="font-semibold">Vídeo do exercício</h3>
+            <button @click="closeVideoModal">✕</button>
+          </div>
+          <div class="aspect-video bg-black rounded-lg overflow-hidden">
+            <iframe v-if="state.videoModalUrl" :src="state.videoModalUrl" class="w-full h-full" frameborder="0" allowfullscreen></iframe>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const { createApp, reactive, computed, onMounted, nextTick } = Vue;
+
+      createApp({
+        setup() {
+          const state = reactive({
+            loading: true,
+            route: 'Dashboard',
+            user: {},
+            dashboard: {},
+            alunos: [],
+            financeiro: [],
+            search: '',
+            savingWorkout: false,
+            showVideoModal: false,
+            videoModalUrl: '',
+            showAvaliacaoModal: false,
+            savingAvaliacao: false,
+            selectedAlunoUuid: '',
+            selectedAlunoNome: '',
+            evolucaoDataset: { labels: [], datasets: [] },
+            evolucaoIndicadores: {},
+            evolucaoChartRef: null,
+            novaAvaliacao: {
+              data_referencia: '',
+              composicao: { peso: '', percentual_gordura: '', massa_magra: '', imc: '', observacoes: '' },
+              perimetria: { cintura: '', abdomen: '', quadril: '' }
+            },
+            currentWorkout: {
+              aluno_uuid: '',
+              nome_treino: '',
+              objetivo: '',
+              data_inicio: '',
+              exercises: []
+            }
+          });
+
+          const filteredAlunos = computed(() => {
+            const q = state.search.trim().toLowerCase();
+            if (!q) return state.alunos;
+            return state.alunos.filter((a) =>
+              String(a.nome_completo || '').toLowerCase().includes(q)
+              || String(a.objetivo_principal || '').toLowerCase().includes(q)
+            );
+          });
+
+          const routes = ['Dashboard', 'Alunos', 'Treinos', 'Financeiro'];
+
+          const formatarData = (isoString) => {
+            if (!isoString) return '-';
+            return new Intl.DateTimeFormat('pt-BR').format(new Date(isoString));
+          };
+
+          function runServer(fnName, payload) {
+            return new Promise((resolve, reject) => {
+              google.script.run
+                .withSuccessHandler(resolve)
+                .withFailureHandler((e) => reject(new Error(e.message || 'Erro desconhecido')))[fnName](payload);
+            });
+          }
+
+          function buildExerciseBlank() {
+            return {
+              localId: String(Date.now()) + '-' + Math.random().toString(16).slice(2),
+              nome_exercicio: '',
+              series: '',
+              repeticoes: '',
+              descanso: '',
+              carga_inicial: '',
+              video_url: '',
+              obs_tecnica: ''
+            };
+          }
+
+          function addExercise() {
+            state.currentWorkout.exercises.push(buildExerciseBlank());
+          }
+
+          function removeExercise(localId) {
+            state.currentWorkout.exercises = state.currentWorkout.exercises.filter((e) => e.localId !== localId);
+          }
+
+          function toEmbedUrl(rawUrl) {
+            if (!rawUrl) return '';
+            if (rawUrl.indexOf('youtube.com/watch?v=') !== -1) {
+              const splitByV = rawUrl.split('v=');
+              const rawId = splitByV.length > 1 ? splitByV[1] : '';
+              const id = rawId ? rawId.split('&')[0] : '';
+              return id ? 'https://www.youtube.com/embed/' + id : rawUrl;
+            }
+            if (rawUrl.indexOf('youtu.be/') !== -1) {
+              const splitByShort = rawUrl.split('youtu.be/');
+              const rawId = splitByShort.length > 1 ? splitByShort[1] : '';
+              const id = rawId ? rawId.split('?')[0] : '';
+              return id ? 'https://www.youtube.com/embed/' + id : rawUrl;
+            }
+            return rawUrl;
+          }
+
+          function openVideoModal(url) {
+            state.videoModalUrl = toEmbedUrl(url);
+            state.showVideoModal = true;
+          }
+
+          function closeVideoModal() {
+            state.showVideoModal = false;
+            state.videoModalUrl = '';
+          }
+
+          async function saveWorkout() {
+            state.savingWorkout = true;
+            try {
+              const payload = {
+                trainer_uuid: state.user.trainer_uuid,
+                aluno_uuid: state.currentWorkout.aluno_uuid,
+                nome_treino: state.currentWorkout.nome_treino,
+                objetivo: state.currentWorkout.objetivo,
+                data_inicio: state.currentWorkout.data_inicio ? new Date(state.currentWorkout.data_inicio).toISOString() : '',
+                exercises: state.currentWorkout.exercises.map((e, index) => ({
+                  ordem: index + 1,
+                  nome_exercicio: e.nome_exercicio,
+                  series: e.series,
+                  repeticoes: e.repeticoes,
+                  descanso: e.descanso,
+                  carga_inicial: e.carga_inicial,
+                  video_url: e.video_url,
+                  obs_tecnica: e.obs_tecnica
+                }))
+              };
+              const res = await runServer('saveFullWorkout', payload);
+              if (!res.success) throw new Error(res.error || 'Falha ao salvar treino');
+              alert('Treino salvo com sucesso!');
+              state.currentWorkout = {
+                aluno_uuid: '',
+                nome_treino: '',
+                objetivo: '',
+                data_inicio: '',
+                exercises: []
+              };
+            } catch (error) {
+              alert(error.message);
+            } finally {
+              state.savingWorkout = false;
+            }
+          }
+
+          async function loadInitialData() {
+            state.loading = true;
+            const res = await runServer('getInitialData');
+            if (!res.success) throw new Error(res.error || 'Falha ao carregar dados iniciais');
+            state.user = res.data.user || {};
+            state.dashboard = res.data.dashboard || {};
+            state.alunos = res.data.alunos || [];
+            await nextTick();
+            renderDashboardChart();
+            state.loading = false;
+          }
+
+          async function loadFinanceiro() {
+            const payload = {
+              action: 'list',
+              trainer_uuid: state.user.trainer_uuid
+            };
+            const res = await runServer('processarFinanceiro', payload);
+            if (!res.success) throw new Error(res.error || 'Erro no módulo financeiro');
+            state.financeiro = res.data || [];
+          }
+
+
+          function abrirModalAvaliacao() {
+            if (!state.selectedAlunoUuid) {
+              alert('Selecione um aluno para avaliar.');
+              return;
+            }
+            state.novaAvaliacao = {
+              data_referencia: '',
+              composicao: { peso: '', percentual_gordura: '', massa_magra: '', imc: '', observacoes: '' },
+              perimetria: { cintura: '', abdomen: '', quadril: '' }
+            };
+            state.showAvaliacaoModal = true;
+          }
+
+          function renderEvolucaoChart() {
+            const canvas = document.getElementById('evolucaoChart');
+            if (!canvas) return;
+            if (state.evolucaoChartRef) {
+              state.evolucaoChartRef.destroy();
+            }
+            state.evolucaoChartRef = new Chart(canvas, {
+              type: 'line',
+              data: state.evolucaoDataset,
+              options: {
+                responsive: true,
+                plugins: { legend: { labels: { color: '#e5e7eb' } } },
+                scales: {
+                  x: { ticks: { color: '#d1d5db' }, grid: { color: 'rgba(255,255,255,.08)' } },
+                  y: { ticks: { color: '#d1d5db' }, grid: { color: 'rgba(255,255,255,.08)' } }
+                }
+              }
+            });
+          }
+
+          async function carregarEvolucaoAluno(alunoUuid) {
+            const res = await runServer('getEvolucaoAluno', alunoUuid);
+            if (!res.success) throw new Error(res.error || 'Falha ao carregar evolução.');
+            state.evolucaoDataset = res.data && res.data.dataset ? res.data.dataset : { labels: [], datasets: [] };
+            state.evolucaoIndicadores = res.data && res.data.indicadores ? res.data.indicadores : {};
+            await nextTick();
+            renderEvolucaoChart();
+          }
+
+          async function selecionarAlunoEvolucao(aluno) {
+            state.selectedAlunoUuid = aluno.uuid;
+            state.selectedAlunoNome = aluno.nome_completo;
+            try {
+              await carregarEvolucaoAluno(aluno.uuid);
+            } catch (error) {
+              alert(error.message);
+            }
+          }
+
+          async function salvarNovaAvaliacao() {
+            if (!state.selectedAlunoUuid) {
+              alert('Selecione um aluno.');
+              return;
+            }
+            state.savingAvaliacao = true;
+            try {
+              const payload = {
+                trainer_uuid: state.user.trainer_uuid,
+                aluno_uuid: state.selectedAlunoUuid,
+                data_referencia: state.novaAvaliacao.data_referencia ? new Date(state.novaAvaliacao.data_referencia).toISOString() : '',
+                composicao: state.novaAvaliacao.composicao,
+                perimetria: state.novaAvaliacao.perimetria
+              };
+              const res = await runServer('salvarNovaAvaliacao', payload);
+              if (!res.success) throw new Error(res.error || 'Falha ao salvar avaliação.');
+              state.showAvaliacaoModal = false;
+              await carregarEvolucaoAluno(state.selectedAlunoUuid);
+            } catch (error) {
+              alert(error.message);
+            } finally {
+              state.savingAvaliacao = false;
+            }
+          }
+
+          function renderDashboardChart() {
+            const canvas = document.getElementById('dashboardChart');
+            if (!canvas) return;
+            new Chart(canvas, {
+              type: 'line',
+              data: {
+                labels: ['Sem 1', 'Sem 2', 'Sem 3', 'Sem 4'],
+                datasets: [
+                  { label: 'Carga média (kg)', data: [35, 40, 42, 48], borderColor: '#818cf8', tension: 0.3 },
+                  { label: 'Perimetria cintura (cm)', data: [86, 85, 84, 83], borderColor: '#34d399', tension: 0.3 }
+                ]
+              },
+              options: {
+                responsive: true,
+                plugins: { legend: { labels: { color: '#e5e7eb' } } },
+                scales: {
+                  x: { ticks: { color: '#d1d5db' }, grid: { color: 'rgba(255,255,255,.08)' } },
+                  y: { ticks: { color: '#d1d5db' }, grid: { color: 'rgba(255,255,255,.08)' } }
+                }
+              }
+            });
+          }
+
+          onMounted(async () => {
+            try {
+              await loadInitialData();
+              addExercise();
+              if (state.alunos.length) {
+                await selecionarAlunoEvolucao(state.alunos[0]);
+              } else {
+                await nextTick();
+                renderEvolucaoChart();
+              }
+            } catch (error) {
+              console.error(error);
+              state.loading = false;
+              alert(error.message);
+            }
+          });
+
+          return {
+            state,
+            routes,
+            filteredAlunos,
+            formatarData,
+            loadFinanceiro,
+            addExercise,
+            removeExercise,
+            openVideoModal,
+            closeVideoModal,
+            selecionarAlunoEvolucao,
+            abrirModalAvaliacao,
+            salvarNovaAvaliacao,
+            saveWorkout
+          };
+        }
+      }).mount('#app');
+    </script>
+  </body>
+</html>
