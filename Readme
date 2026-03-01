@@ -1,0 +1,119 @@
+Role: Você é um Engenheiro de Software Sênior especialista em Google Apps Script e Vue 3, com foco em arquitetura ERP SaaS de alta performance.
+
+Objetivo: Desenvolver o Backend e Frontend do sistema Apollo Trainer, uma plataforma multi-tenant para Personal Trainers gerenciarem alunos, treinos, avaliações e financeiro.
+
+	1. Contexto do Banco de Dados (Existente)O banco de dados já foi estruturado no Google Sheets seguindo o padrão SAE (1 aba = 1 entidade).Entidades: tab_users, tab_alunos, tab_anamnese, tab_avaliacoes_mestra, tab_perimetria, tab_treinos_mestre, tab_exercicios_detalhe, tab_financeiro, tab_config. 
+
+Regra de Ouro: Todas as tabelas usam UUID como chave primária e possuem o campo trainer_uuid para isolamento de dados (Multi-tenancy). Datas estão em formato ISO 8601.
+
+Para garantir que o agente de IA (Codex) não cometa erros de mapeamento e mantenha a integridade referencial do banco de dados multi-tenant, aqui está a lista exata de headers que ele deve utilizar em cada entidade (aba).
+
+Copie este bloco e adicione ao prompt do desenvolvedor:
+
+📋 Dicionário de Dados - Headers (Padrão SAE)
+O agente deve obrigatoriamente usar estes headers na Linha 1 de cada aba, respeitando a caixa baixa (lowercase) para facilitar a conversão em objetos JSON no Frontend.
+
+1. tab_users (Segurança e Perfis)
+Headers: uuid, created_at, updated_at, nome, email, password_hash, role, status, plan_level
+
+Nota: O campo role aceita (MASTER|TRAINER|ALUNO).
+
+2. tab_alunos (Relacionamento de Clientes)
+Headers: uuid, created_at, trainer_uuid, user_uuid, nome_completo, data_nascimento, sexo, telefone, objetivo_principal, status_matricula
+
+Nota: trainer_uuid é a chave estrangeira (FK) que vincula o aluno ao seu treinador (Multi-tenancy).
+
+3. tab_anamnese (Saúde e Histórico)
+Headers: uuid, aluno_uuid, data_referencia, pergunta_chave, resposta, observacoes
+
+4. tab_avaliacoes_mestra (Cabeçalho da Sessão Física)
+Headers: uuid, aluno_uuid, data_avaliacao, pressao_arterial, fc_repouso, peso, altura, obs_gerais
+
+5. tab_perimetria (Medidas de Circunferência)
+Headers: uuid, avaliacao_uuid, aluno_uuid, pescoco, ombro, peitoral, cintura, abdomen, quadril, braco_d, braco_e, antebraco_d, antebraco_e, coxa_d_prox, coxa_e_prox, panturrilha_d, panturrilha_e
+
+6. tab_treinos_mestre (Gestão de Planilhas de Treino)
+Headers: uuid, created_at, aluno_uuid, nome_treino, objetivo, data_inicio, data_fim, status_treino
+
+7. tab_exercicios_detalhe (Prescrição Específica)
+Headers: uuid, treino_uuid, ordem, nome_exercicio, series, repeticoes, descanso, carga_inicial, video_url, obs_tecnica
+
+Nota: treino_uuid vincula o exercício ao cabeçalho na tab_treinos_mestre.
+
+8. tab_financeiro (Transacional SaaS)
+Headers: uuid, aluno_uuid, trainer_uuid, valor, data_vencimento, data_pagamento, status_pagamento, metodo
+
+Nota: status_pagamento aceita (PENDING|PAID|OVERDUE).
+
+9. tab_config (Customização por Tenant)
+Headers: trainer_uuid, logo_url, cores_marca, whatsapp_notificacao, limite_alunos
+
+⚠️ Instrução Crítica para o Agente:
+"Sempre que realizar um appendRow ou setValues, o script deve gerar um novo UUID v4 no backend para a coluna uuid e capturar o timestamp atual para created_at no formato ISO 8601 (YYYY-MM-DDTHH:mm:ss.sssZ). Nunca dependa de IDs incrementais do Sheets (1, 2, 3...)."
+
+	2. Task 1: Backend (Orquestrador e API)Crie o arquivo Codigo.js seguindo as diretrizes de "Blindagem de Dados":Engine de Conexão: Crie uma classe ou objeto DB que centralize getValues e setValues. Use Batch Operations (nunca use loops com setValue).Segurança (RLS - Row Level Security): Implemente um middleware interno que valide o e-mail do usuário logado (Session.getActiveUser().getEmail()) e filtre todos os resultados pelo trainer_uuid correspondente.Endpoints Necessários:getDashboardData(): Retorna métricas rápidas (total alunos, treinos hoje).getAlunos(): Lista alunos do trainer logado.upsertAluno(data): Cria ou atualiza aluno gerando UUID se novo.getTreinoCompleto(aluno_uuid): Join entre tab_treinos_mestre e tab_exercicios_detalhe.processarFinanceiro(): CRUD de mensalidades.Tratamento de Erros: Todo endpoint deve retornar um objeto { success: boolean, data: any, error: string }.
+
+	3. Task 2: Frontend (SaaS UI/UX)Crie o arquivo Index.html (Single-File App) com a seguinte stack:Framework: Vue 3 (CDN).Estilização: Tailwind CSS + Glassmorphism Dark Theme.Arquitetura: * Gerenciamento de estado reativo para o usuário logado e dados do dashboard.Sistema de rotas simulado com v-if para troca de telas (Dashboard, Alunos, Treinos, Financeiro).Componentes Requeridos:Sidebar Navigation: Glassmorphism lateral.Skeleton Loading: Para transição de dados.Modal de Treino: Interface drag-and-drop (simulada) para organizar exercícios.Gráficos: Evolução de carga e perimetria (usar Chart.js via CDN).
+
+	4. README & Melhores Práticas (Instruções ao Codex)Ao gerar o código, você deve seguir estes princípios:Código Limpo: Funções curtas, nomes em camelCase e comentários técnicos em português. Performance: Minimize chamadas ao google.script.run. Agrupe dados necessários no carregamento inicial (initialData).Mobile-First:
+A interface deve ser perfeita para o Personal Trainer usar no celular dentro da academia.Blindagem: Valide se o trainer_uuid enviado no payload do frontend coincide com o UUID do usuário logado no backend para evitar IDOR (Insecure Direct Object Reference).
+
+	5. Backlog de Implementação (Tasks para o Agente)IDTaskDescrição Técnica001Core APIImplementar fetchTable(sheetName) com cache em memória (CacheService).002Auth SystemLogin check e redirecionamento de Role (Trainer vs Aluno).003View AlunosTabela dinâmica com busca em tempo real (computed properties Vue).004Workout EngineLógica para duplicar treinos anteriores para novos alunos.005Finance Module80Perguntas e respostas para o usuário criador do projeto e agente códex quem irá desenvolver. 
+esse formato  formato ISO 8601 (YYYY-MM-DDTHH:mm:ss.sssZ). não irá causar danos quando enviado para o frontEnd? falhas na leitura e redenrização dos dados pelo front?
+
+O Gemini disse
+Pelo contrário: o uso do formato ISO 8601 é a decisão técnica mais segura e profissional que você pode tomar em um projeto SaaS. Ele é o padrão ouro na comunicação entre Backend e Frontend, e vou te explicar por que ele não causa danos, mas sim evita falhas críticas de renderização.
+
+Aqui está o porquê de mantermos esse padrão na arquitetura SAE:
+
+1. Compatibilidade Nativa com JavaScript (Frontend)
+O JavaScript no Frontend (Vue 3) "fala" ISO 8601 nativamente. Quando você envia uma data nesse formato, basta um comando simples para transformá-la em um objeto de data real:
+
+JavaScript
+// O front recebe a string do GAS
+const dataDoBanco = "2026-03-01T13:30:00.000Z";
+
+// O JavaScript entende instantaneamente
+const dataObjeto = new Date(dataDoBanco); 
+
+// Exibição amigável para o aluno (PT-BR)
+console.log(dataObjeto.toLocaleDateString('pt-BR')); // "01/03/2026"
+2. O Problema das Datas "Brasil" no Banco de Dados
+Se você salvar na planilha como 01/03/2026, o JavaScript pode se confundir dependendo da configuração do navegador do usuário (interpretando como 03 de Janeiro no padrão americano).
+
+Com ISO 8601: O formato é universal. Não importa se o Personal Trainer está em Portugal, no Brasil ou nos EUA, a data será processada corretamente sem erros de "Data Inválida".
+
+3. Ordenação de Alta Performance
+Um banco de dados real precisa ordenar treinos e avaliações do mais recente para o mais antigo.
+
+Strings no formato DD/MM/YYYY não podem ser ordenadas logicamente por texto (o dia 10 viria antes do dia 02).
+
+Strings ISO 8601 (YYYY-MM-DD) permitem que o Frontend ordene listas de alunos ou treinos de forma instantânea usando um simples .sort(), sem precisar converter cada linha para objeto primeiro.
+
+4. Blindagem contra o "Fuso Horário" (O 'Z' no final)
+O Z no final da string indica UTC (Tempo Universal Coordenado). Isso é vital para um SaaS:
+
+Se o seu servidor (Google) está em um fuso e o seu aluno está em outro, o ISO 8601 garante que o horário do treino não "pule" para o dia anterior ou seguinte devido ao fuso horário. O Vue 3 converterá automaticamente para o horário local do celular do aluno.
+
+5. Como evitar falhas de renderização?
+Para garantir 100% de sucesso, usaremos no Frontend uma biblioteca ultra leve chamada Day.js ou apenas o método nativo Intl.DateTimeFormat.
+
+Exemplo de como o componente Vue 3 exibirá os dados:
+
+HTML
+<span>Data de Cadastro: {{ formatarData(aluno.created_at) }}</span>
+
+<script>
+// Função utilitária no setup do Vue
+const formatarData = (isoString) => {
+   return new Intl.DateTimeFormat('pt-BR').format(new Date(isoString));
+};
+</script>
+Resumo da Segurança:
+No Sheets (Backend): Fica o dado bruto e imutável (ISO 8601).
+
+No Vue (Frontend): Fica a "máscara" de exibição para o usuário.
+
+Isso é o que separa um código amador de uma Arquitetura Enterprise (SAE). Pode seguir com o ISO 8601 sem medo; ele é o seu maior aliado para evitar bugs de calendário e gráficos de evolução.
+
+O agente códex deverá sempre questionar um comando caso ele encontre divergências/conflitos/falhas ou erros ou possíveis danos nos códigos atuais e em toda a programação criada para evitar refatorações e regressão para correções. 
